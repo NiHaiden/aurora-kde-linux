@@ -115,10 +115,11 @@ variables:
   kde-linux-ci-url: '${CI_PIPELINE_URL}'
 EOF
 
-# Fresh scratch copy of the submodule. Outputs and caches survive between runs.
+# Fresh scratch copy of the submodule. This also deletes the previous build's mkosi.output
+# (one rootfs tree is ~35G); the mkosi cache and the install.tar.zst download survive.
 mkdir --parents "$WORK"
 rsync --archive --delete \
-    --exclude=/.git --exclude=/mkosi.output/ --exclude=/mkosi.cache/ --exclude=/kde-linux.cache/ \
+    --exclude=/.git --exclude=/mkosi.cache/ \
     --exclude='/buildstream-*/' --exclude=/install.tar.zst \
     kde-linux/ "$WORK/"
 # Aurora overrides on top of kde-linux's mkosi.extra.

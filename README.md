@@ -67,7 +67,7 @@ AURORA_UPDATE_URL=https://example.org/aurora/sysupdate/ ./build-in-container.sh
 
 Outputs end up in `_build/kde-linux/mkosi.output/`: `kde-linux_<version>.iso`,
 `_root-x86-64.erofs`, `_root-x86-64.caibx` and the UKI `.efi`. The internal artifact names are
-still KDE Linux's.
+still KDE Linux's. Each build deletes the previous build's outputs.
 The BuildStream cache goes to `~/.cache/aurora-kde-linux-bst` (override with `BST_CACHE`).
 Artifacts are pulled from KDE Linux's cache (`buildstream.conf`).
 
