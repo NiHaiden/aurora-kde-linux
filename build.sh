@@ -247,7 +247,11 @@ time mkfs.erofs -zzstd -C 65536 --chunksize 65536 \
 # our uid maps to root there, so mkfs.erofs can read mode-000 files such as
 # /etc/shadow. Setuid bits are kept, and --all-root makes every file
 # root-owned in the image. The output is created as our user, so no chown.
-time unshare --map-root-user mkfs.erofs --all-root -zzstd \
+# Already root (builder container): run directly, a nested user namespace can't read files owned by
+# unmapped uids such as mode-0700 /var/lib/plasmalogin.
+erofs_wrapper=(unshare --map-root-user)
+[ "$(id --user)" = 0 ] && erofs_wrapper=()
+time "${erofs_wrapper[@]}" mkfs.erofs --all-root -zzstd \
     -C 65536 --chunksize 65536 \
     "-T$EPOCH" --ignore-mtime \
     "$ROOTFS_EROFS" "$OUTPUT" > erofs.log 2>&1
