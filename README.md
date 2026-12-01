@@ -30,7 +30,7 @@ BuildStream rootfs → mkosi → erofs → systemd-repart ISO.
 
 | Element | Installs |
 | --- | --- |
-| `aurora/common.bst` | Aurora's system files from the `kde-linux` branch of [NiHaiden/common](https://github.com/NiHaiden/common) via its `kde-linux/install.sh`: ujust and the justfiles, motd, setup services, presets (`89-aurora.preset`), logos, the Aurora look-and-feel, the branding submodule and Plasma defaults in `/etc/xdg`. It pulls in `just`, `gum`, `glow` and the Nerd Font symbols, which its scripts need |
+| `aurora/common.bst` | Aurora's system files from the `kde-linux` branch of [NiHaiden/common](https://github.com/NiHaiden/common) via its `kde-linux/install.sh`: ujust and the justfiles, motd, the fastfetch config (`/etc/xdg/fastfetch`), the default fish theme (`Aurora.theme`), setup services, presets (`89-aurora.preset`), logos, the Aurora look-and-feel, the branding submodule and Plasma defaults in `/etc/xdg`. It pulls in `just`, `gum`, `glow` and the Nerd Font symbols, which its scripts need |
 | `aurora/wallpapers.bst` | `wallpapers/aurora` from [ublue-os/artwork](https://github.com/ublue-os/artwork) in `/usr/share/backgrounds/aurora`, linked into `/usr/share/wallpapers`. The default (`Aurora`, `default.jxl`) is `aurora-wallpaper-6` |
 | `aurora/post-mkosi-overrides.bst` | Aurora versions of the files KDE Linux's mkosi stage overwrites, stashed in `/usr/share/aurora/post-mkosi` (see below) |
 | `aurora/tailscale.bst` | `tailscale`, `tailscaled` and `tailscaled.service`, enabled by preset like on Aurora |

@@ -40,7 +40,7 @@ sources:
 - kind: git_repo
   url: github:NiHaiden/common.git
   track: kde-linux
-  ref: v2026.11-44-ga3e28d58b3490f2e5edd71341bc8676d07a60410
+  ref: v2026.11-47-g10a9d4ff3b754b4e5e78a84d9bd9c548f4788065
 - kind: git_repo
   # The branding submodule; git_repo does not check out submodules.
   # Keep ref at the commit common's kde-linux branch pins (git -C common ls-tree HEAD branding).
