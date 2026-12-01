@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2025 Aleix Pol Gonzalez <aleix.pol@codethink.co.uk>
+
+# Copy of kde-linux/include/aliases.yml plus the aliases the Aurora layer needs.
+aliases:
+  go_proxy: https://proxy.golang.org/
+  pypi: https://files.pythonhosted.org/packages/
+  kde: https://invent.kde.org/
+  invent: https://invent.kde.org/
+  freedesktop: https://gitlab.freedesktop.org/
+  github: https://github.com/
