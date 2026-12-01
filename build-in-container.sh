@@ -32,6 +32,7 @@ exec podman run --rm "${tty_flags[@]}" \
     --device /dev/fuse \
     --volume "$PWD:/src" \
     --volume "$BST_CACHE:/root/.cache/buildstream" \
+    --volume "$PWD/buildstream.conf:/root/.config/buildstream.conf:ro" \
     --workdir /src \
     --env 'AURORA_*' \
     --env 'CI_*' \
