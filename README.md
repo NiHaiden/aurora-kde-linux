@@ -41,13 +41,19 @@ Environment:
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `AURORA_UPDATE_URL` | `https://updates.invalid/aurora-kde-linux/` (warns) | sysupdate source URL baked into the image. `%W` expands to `VARIANT_ID` (`aurora`) |
-| `AURORA_TRACK` | `1` | Track kde-linux's sources like upstream CI does. Edits refs in the `kde-linux/` working tree; reset with `git -C kde-linux checkout -- elements` |
+| `AURORA_TRACK` | `1` | Track kde-linux's sources like upstream CI does. Keep it on: KDE's cache only has artifacts for the tracked refs, the submodule's pinned refs miss even freedesktop-sdk bootstrap |
 | `AURORA_DEBUG_SYSEXT` | `0` | Build the debug symbols sysext |
 | `AURORA_TORRENT` | `0` | Create a torrent (webseeds are KDE's mirrors) |
 
 Arguments to `build-in-container.sh` replace the default `./build.sh --force`, e.g.
 `./build-in-container.sh bst show kde-linux.bst:os/filesystem.bst`. To run `bst` by hand,
 `include/aurora-image.yml` must exist; `build.sh` generates it.
+
+`build.sh` leaves the `kde-linux/` submodule dirty: tracking rewrites refs in its `elements/`
+(BuildStream can't track across a junction without `project.refs`), and it writes
+`kde-linux/include/kde-linux-image.yml`, which BuildStream parses even though the element using it
+is overridden. Don't commit those. Reset with
+`git -C kde-linux checkout -- elements && rm kde-linux/include/kde-linux-image.yml`.
 
 mkosi creates files owned by subordinate UIDs. To delete `_build/` use
 `podman unshare rm -rf _build`.
