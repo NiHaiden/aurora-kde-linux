@@ -13,3 +13,4 @@ config:
   overrides:
     os/os-release.bst: aurora/os-release.bst
     os/filesystem-compose.bst: aurora/filesystem-compose.bst
+    os/systemd-initrd-mkosi-extra.bst: aurora/systemd-initrd-mkosi-extra.bst

@@ -182,9 +182,9 @@ chmod u+w "$OUTPUT" # mkosi tries to be nice by making it read-only
 cp "$OUTPUT/usr/lib/kde-linux/os-release" "$OUTPUT/usr/lib/os-release"
 grep --quiet '^NAME="Aurora"$' "$OUTPUT/usr/lib/os-release"
 # Aurora layer hook: adjust the finished rootfs before it goes into the erofs.
-# Called as: post-mkosi.sh <rootfs dir> <image version>, from _build/kde-linux.
+# Called as: post-mkosi.sh <rootfs dir>, from _build/kde-linux.
 if [ -x "$ROOT/post-mkosi.sh" ]; then
-  "$ROOT/post-mkosi.sh" "$OUTPUT" "$VERSION"
+  "$ROOT/post-mkosi.sh" "$OUTPUT"
 fi
 # NOTE: /efi must be empty so auto mounting can happen. As such we put our templates in a different directory
 rm -rfv "${OUTPUT}/efi"
