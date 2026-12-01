@@ -51,7 +51,7 @@ KDE Linux's `mkosi.extra` and `mkosi.postinst.chroot` overwrite some Aurora file
 `/usr/share/icons/default/index.theme`, the `breeze-bgrt` plymouth watermark, `/etc/xdg/kcm-about-distrorc`,
 `/etc/issue` and `/usr/share/pixmaps/kde-linux-logo.png`. `post-mkosi.sh ROOTFS` copies the stashed Aurora
 versions back (and `/etc` files into `/usr/share/factory/etc`). `build.sh` must run it right after mkosi, before the UKI, ESP and erofs steps.
-`./post-mkosi.sh --self-test` tests it on a fake tree.
+It also adds fish to `/etc/shells`. `./post-mkosi.sh --self-test` tests it on a fake tree.
 
 ## Building
 
