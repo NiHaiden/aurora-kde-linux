@@ -18,6 +18,9 @@ BuildStream rootfs → mkosi → erofs → systemd-repart ISO.
 - `mkosi.extra/`: copied over kde-linux's `mkosi.extra/` before mkosi runs, so files here
   override KDE Linux's. This includes the sysupdate transfers and a preset that disables
   `kde-linux-sysupdated` (it hard-codes KDE's update server).
+- `mkosi.prepare.d/`: extra mkosi prepare scripts, copied into the scratch copy. Currently a
+  workaround for upstream breakage: it creates the sysusers groups (utmp) before
+  `mkosi.postinst.chroot` runs the fdsdk initial scripts.
 - `build.sh`: adapted `kde-linux/build.sh`. `build-in-container.sh` runs it in the Arch builder
   image from `Containerfile.builder`.
 

@@ -123,6 +123,7 @@ rsync --archive --delete \
     kde-linux/ "$WORK/"
 # Aurora overrides on top of kde-linux's mkosi.extra.
 cp --recursive --no-preserve=ownership mkosi.extra/. "$WORK/mkosi.extra/"
+cp --recursive --no-preserve=ownership mkosi.prepare.d "$WORK/"
 find "$WORK/mkosi.extra/usr/lib/sysupdate.d" -name '*.transfer' \
     -exec sed --in-place "s|@AURORA_UPDATE_URL@|$AURORA_UPDATE_URL|g" {} +
 if grep --recursive '@AURORA_UPDATE_URL@' "$WORK/mkosi.extra/usr/lib/sysupdate.d"; then exit 1; fi

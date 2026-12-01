@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+
+# shortcut: workaround for upstream kde-linux buildstream breakage (utmp group missing before postinst, KDE CI job 5513669, red since 2026-11-28); drop once upstream is green
+# mkosi.postinst.chroot runs the fdsdk initial scripts, and libutempter's does `chown root:utmp`, but mkosi only
+# runs sysusers after postinst. Create the image's sysusers.d users/groups now (runs chrooted in the image).
+
+set -eu
+
+[ "$1" = final ] || exit 0
+grep -q '^utmp:' /etc/group 2>/dev/null && exit 0
+systemd-sysusers
+grep '^utmp:' /etc/group
