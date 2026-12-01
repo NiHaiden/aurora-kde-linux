@@ -1,0 +1,4 @@
+[submodule "kde-linux"]
+	path = kde-linux
+	url = https://invent.kde.org/kde-linux/kde-linux.git
+	branch = buildstream
