@@ -1,0 +1,277 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+# SPDX-FileCopyrightText: 2023 Harald Sitter <sitter@kde.org>
+# SPDX-FileCopyrightText: 2024 Bruno Pajdek <brupaj@proton.me>
+# SPDX-FileCopyrightText: 2026 Hadi Chokr <hadichokr@icloud.com>
+
+# Aurora adaptation of kde-linux/build.sh. Run it inside the builder container (./build-in-container.sh).
+# Differences from upstream:
+# - bst runs in this project, so kde-linux.bst:* targets pick up the Aurora junction overrides.
+# - mkosi and the image assembly run in _build/kde-linux, a scratch copy of the kde-linux submodule,
+#   with this repo's mkosi.extra/ copied over its mkosi.extra/.
+# - The Aurora os-release from BuildStream replaces the one mkosi.postinst.chroot writes.
+# - Debug sysext and torrent are opt-in.
+#
+# Env:
+#   AURORA_UPDATE_URL    sysupdate source URL baked into the image (default: an invalid placeholder)
+#   AURORA_TRACK=0       don't track kde-linux's sources (default tracks, like upstream; this edits
+#                        refs in the kde-linux/ submodule working tree)
+#   AURORA_DEBUG_SYSEXT=1  build the debug symbols sysext
+#   AURORA_TORRENT=1     create a torrent (webseeds are KDE's mirrors)
+# Arguments are passed to mkosi (e.g. --force --debug).
+
+set -ex
+
+ROOT="$(dirname "$(readlink --canonicalize "$0")")"
+cd "$ROOT"
+WORK="$ROOT/_build/kde-linux" # scratch copy of the submodule where mkosi runs
+
+. kde-linux/.kde-linux-metadata # KDE_LINUX_EDITION: the packages channel install.tar.zst comes from
+
+AURORA_UPDATE_URL=${AURORA_UPDATE_URL:-}
+if [ -z "$AURORA_UPDATE_URL" ]; then
+  AURORA_UPDATE_URL="https://updates.invalid/aurora-kde-linux/"
+  echo "WARNING: AURORA_UPDATE_URL is not set; the image will look for updates at $AURORA_UPDATE_URL" >&2
+fi
+case "$AURORA_UPDATE_URL" in
+  http://*|https://*) ;;
+  *) echo "AURORA_UPDATE_URL must be an http(s) URL: $AURORA_UPDATE_URL" >&2; exit 1 ;;
+esac
+case "$AURORA_UPDATE_URL" in */) ;; *) AURORA_UPDATE_URL="$AURORA_UPDATE_URL/" ;; esac
+
+CI_COMMIT_SHA=${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknownSHA)}
+CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo unknownSHA)}
+CI_PIPELINE_URL=${CI_PIPELINE_URL:-https://github.com/NiHaiden/aurora-kde-linux}
+
+# Creates a sysext containing the KDE debug symbols, downloaded from the packages pipeline.
+make_debug_archive () (
+  set -o pipefail
+  debugroot=$(mktemp --directory /var/tmp/kde-linux-debugroot.XXXXXXXX)
+  trap 'rm --recursive --force -- "$debugroot"' EXIT
+
+  # Download and extract debug symbols produced by the packages pipeline.
+  curl --fail "https://kde-linux-packages.s3.kde.org/$KDE_LINUX_EDITION/artifacts/debug.tar.zst" \
+    | zstd --decompress | tar --extract --directory="$debugroot"
+  # And the ones of the buildstream built OS.
+  cp --archive --reflink=auto "$BUILDSTREAM_DEBUGFS/usr" "$debugroot/"
+
+  # systemd-sysext uses the os-release in extension-release.d to verify the sysext matches the base OS,
+  # and can therefore be safely installed. Copy the base OS' os-release there.
+  mkdir --parents "$debugroot/usr/lib/extension-release.d/"
+  cp "${OUTPUT}/usr/lib/os-release" "$debugroot/usr/lib/extension-release.d/extension-release.debug"
+
+  tar --directory="$debugroot" --create --file="$DEBUG_TAR" usr
+  zstd --threads=0 --rm "$DEBUG_TAR" # --threads=0 automatically uses the optimal number
+)
+
+EPOCH=$(date --utc +%s) # The epoch (only used to then construct the various date strings)
+VERSION=$(date --utc --date="@$EPOCH" +%Y%m%d%H%M)
+VERSION_DATE=$(date --utc --date="@$EPOCH" '+%Y-%m-%d %H:%M')
+OUTPUT="$WORK/mkosi.output/kde-linux_$VERSION"   # Built rootfs path (mkosi uses this directory by default)
+
+MAIN_UKI=${OUTPUT}.efi               # Output main UKI path
+LIVE_UKI=${OUTPUT}_live.efi          # Output live UKI path
+DEBUG_TAR=${OUTPUT}_debug-x86-64.tar # Output debug archive path (.zst will be added)
+# SUPER WARNING: Do not use the more common foo.erofs.caibx suffix. It breaks stuff!
+# https://github.com/systemd/systemd/issues/38605
+# We'll rename things accordingly via sysupdate.d files.
+ROOTFS_CAIBX=${OUTPUT}_root-x86-64.caibx
+ROOTFS_EROFS=${OUTPUT}_root-x86-64.erofs # Output erofs image path
+ISO="${OUTPUT}.iso" # both a valid GPT disk image and a bootable ISO
+
+EFI_BASE=kde-linux_${VERSION} # Base name of the UKI in the image's ESP
+EFI=${EFI_BASE}+3.efi      # Name of primary UKI in the image's ESP (with tries counter for installed system)
+LIVE_EFI=${EFI_BASE}.efi   # Name of live UKI in the ESP (no tries counter — ESP is read-only on ISO)
+
+BUILDSTREAM_ROOTFS="$WORK/buildstream-rootfs"
+BUILDSTREAM_BOOTFS="$WORK/buildstream-bootfs"
+BUILDSTREAM_TOOLFS="$WORK/buildstream-toolfs"
+BUILDSTREAM_INITRDFS="$WORK/buildstream-initrdfs"
+BUILDSTREAM_EFI="$WORK/buildstream-efi"
+BUILDSTREAM_DEBUGFS="$WORK/buildstream-debugfs"
+
+cat <<EOF > "include/aurora-image.yml"
+# Generated by build.sh
+
+variables:
+  aurora-version: '${VERSION_DATE}'
+  aurora-image-version: '${VERSION}'
+  aurora-build-id: '${CI_COMMIT_SHORT_SHA}'
+  aurora-commit-sha: '${CI_COMMIT_SHA}'
+  aurora-commit-short-sha: '${CI_COMMIT_SHORT_SHA}'
+  aurora-ci-url: '${CI_PIPELINE_URL}'
+EOF
+
+# Fresh scratch copy of the submodule. Outputs and caches survive between runs.
+mkdir --parents "$WORK"
+rsync --archive --delete \
+    --exclude=/.git --exclude=/mkosi.output/ --exclude=/mkosi.cache/ --exclude=/kde-linux.cache/ \
+    --exclude='/buildstream-*/' --exclude=/install.tar.zst \
+    kde-linux/ "$WORK/"
+# Aurora overrides on top of kde-linux's mkosi.extra.
+cp --recursive --no-preserve=ownership mkosi.extra/. "$WORK/mkosi.extra/"
+find "$WORK/mkosi.extra/usr/lib/sysupdate.d" -name '*.transfer' \
+    -exec sed --in-place "s|@AURORA_UPDATE_URL@|$AURORA_UPDATE_URL|g" {} +
+if grep --recursive '@AURORA_UPDATE_URL@' "$WORK/mkosi.extra/usr/lib/sysupdate.d"; then exit 1; fi
+
+# Clean up old build artifacts.
+rm --recursive --force "$WORK"/kde-linux.cache/*.raw "$WORK"/kde-linux.cache/*.iso "$WORK"/kde-linux.cache/*.mnt
+
+rm -rf "$BUILDSTREAM_ROOTFS" "$BUILDSTREAM_BOOTFS" "$BUILDSTREAM_TOOLFS" "$BUILDSTREAM_INITRDFS" "$BUILDSTREAM_EFI" "$BUILDSTREAM_DEBUGFS"
+# Always track the latest packages, like upstream. BuildStream can't track across junctions here
+# (that needs project.refs), so track in the submodule itself; the local junction picks up the new refs.
+if [ "${AURORA_TRACK:-1}" = 1 ]; then
+  (cd kde-linux && bst source track kde-linux-packages.bst $(grep --files-with-matches '^ *track:' elements/os/*.bst | sed 's|^elements/||'))
+fi
+debug_targets=()
+[ "${AURORA_DEBUG_SYSEXT:-0}" = 1 ] && debug_targets=(kde-linux.bst:os/debug.bst)
+bst build \
+    kde-linux.bst:os/filesystem.bst \
+    "${debug_targets[@]}" \
+    kde-linux.bst:os/initrd.bst \
+    kde-linux.bst:os/systemd-initrd-payload.bst \
+    kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:components/ovmf-maybe.bst \
+    kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:vm/prepare-image.bst
+bst artifact checkout kde-linux.bst:os/filesystem.bst --directory "$BUILDSTREAM_ROOTFS"
+# KDE Linux owns the login PAM policy. Do not let the freedesktop-sdk
+# shadow configuration get mixed with our Arch-derived pambase stack.
+rm --force "$BUILDSTREAM_ROOTFS/etc/pam.d/login"
+bst artifact checkout kde-linux.bst:os/initrd.bst --directory "$BUILDSTREAM_BOOTFS"
+bst artifact checkout kde-linux.bst:os/systemd-initrd-payload.bst --directory "$BUILDSTREAM_INITRDFS"
+bst artifact checkout kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:vm/prepare-image.bst --deps none --directory "$BUILDSTREAM_TOOLFS"
+bst artifact checkout kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:components/ovmf-maybe.bst --directory "$BUILDSTREAM_EFI"
+[ "${AURORA_DEBUG_SYSEXT:-0}" = 1 ] && bst artifact checkout kde-linux.bst:os/debug.bst --directory "$BUILDSTREAM_DEBUGFS"
+
+mkdir -p "$BUILDSTREAM_ROOTFS/usr/share/ovmf/"
+cp "$BUILDSTREAM_EFI/usr/share/ovmf/Shell.efi" "$BUILDSTREAM_ROOTFS/usr/share/ovmf/Shell.efi"
+
+# Everything below runs in the scratch copy, like upstream runs in its checkout.
+cd "$WORK"
+
+# Make sure permissions are sound
+./permission-fix.sh
+
+# Only re-download when the packages pipeline published a newer payload.
+wget --timestamping --progress=dot:giga "https://kde-linux-packages.s3.kde.org/$KDE_LINUX_EDITION/artifacts/install.tar.zst"
+
+mkosi \
+    --environment="CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA}" \
+    --environment="CI_COMMIT_SHA=${CI_COMMIT_SHA}" \
+    --environment="CI_PIPELINE_URL=${CI_PIPELINE_URL}" \
+    --environment="KDE_LINUX_EDITION=$KDE_LINUX_EDITION" \
+    --image-version="$VERSION" \
+    --extra-tree="$PWD/install.tar.zst" \
+    --extra-tree="$PWD/mkosi.extra" \
+    "$@"
+
+chmod u+w "$OUTPUT" # mkosi tries to be nice by making it read-only
+# mkosi.postinst.chroot writes KDE Linux's os-release; put the Aurora one from aurora/os-release.bst back.
+cp "$OUTPUT/usr/lib/kde-linux/os-release" "$OUTPUT/usr/lib/os-release"
+grep --quiet '^NAME="Aurora"$' "$OUTPUT/usr/lib/os-release"
+# NOTE: /efi must be empty so auto mounting can happen. As such we put our templates in a different directory
+rm -rfv "${OUTPUT}/efi"
+[ -d "${OUTPUT}/efi" ] || mkdir --mode 0700 "${OUTPUT}/efi"
+[ -d "${OUTPUT}/usr/share/factory/boot" ] || mkdir --mode 0700 "${OUTPUT}/usr/share/factory/boot"
+[ -d "${OUTPUT}/usr/share/factory/boot/EFI" ] || mkdir --mode 0700 "${OUTPUT}/usr/share/factory/boot/EFI"
+[ -d "${OUTPUT}/usr/share/factory/boot/EFI/Linux" ] || mkdir --mode 0700 "${OUTPUT}/usr/share/factory/boot/EFI/Linux"
+[ -d "${OUTPUT}/usr/share/factory/boot/loader" ] || mkdir --mode 0700 "${OUTPUT}/usr/share/factory/boot/loader"
+[ -d "${OUTPUT}/usr/share/factory/boot/loader/entries" ] || mkdir --mode 0700 "${OUTPUT}/usr/share/factory/boot/loader/entries"
+[ -d "${OUTPUT}/usr/share/factory/boot/EFI/Linux/$EFI_BASE.efi.extra.d" ] || mkdir --mode 0700 "${OUTPUT}/usr/share/factory/boot/EFI/Linux/$EFI_BASE.efi.extra.d"
+
+# Save the main UKI (with tries counter) aside as it must NOT go into factory/boot yet
+# so it doesn't end up on the live ESP.
+mv -v mkosi.output/uki.efi "$MAIN_UKI"
+mv -v mkosi.output/uki.live.efi "$LIVE_UKI"
+
+[ "${AURORA_DEBUG_SYSEXT:-0}" = 1 ] && make_debug_archive
+
+# Now let's actually build the live ESP.
+# We use kde-linux.cache instead of /tmp as usual because we'll probably run out of space there.
+
+# Only LIVE_EFI (no tries counter) goes into factory/boot for the ESP.
+# The installed system UKI ($EFI with +3) is added AFTER the ESP is built.
+mv "$LIVE_UKI" "${OUTPUT}/usr/share/factory/boot/EFI/Linux/$LIVE_EFI"
+
+# Change to kde-linux.cache since we'll be working there.
+cd kde-linux.cache
+
+# Create a FAT32 filesystem inside of esp.raw, just large enough to hold our initrd
+fallocate -l 256M esp.raw
+mkfs.fat -F 32 esp.raw
+# We use mcopy so we don't have to mount the image (which would require sudo) and have less code
+mcopy -i esp.raw -s "${OUTPUT}/usr/share/factory/boot/"* ::/
+
+cd .. # and back to root
+
+# Now add the installed system UKI (with tries counter) to factory/boot for the erofs rootfs.
+# This happens AFTER the ESP build so it doesn't land on the live ESP.
+cp "$MAIN_UKI" "${OUTPUT}/usr/share/factory/boot/EFI/Linux/$EFI"
+
+# Remove the live UKI from factory as it was only needed for the ESP build.
+# The erofs rootfs should only contain the installed system UKI (+3).
+rm "${OUTPUT}/usr/share/factory/boot/EFI/Linux/$LIVE_EFI"
+
+# Drop flatpak data from erofs. They are in the usr/share/factory and deployed from there.
+rm -rf "$OUTPUT/var/lib/flatpak"
+mkdir "$OUTPUT/var/lib/flatpak" # but keep a mountpoint around for the live session
+
+# Split /live out of the rootfs into its own erofs image. It becomes an extra
+# partition on the ISO (mkosi.repart/20-live.conf) and is mounted as a sysext by
+# run-extensions-live.mount, so installed systems never carry it.
+rm --recursive --force live-root
+mv "$OUTPUT/live" live-root
+time mkfs.erofs -zzstd -C 65536 --chunksize 65536 \
+    kde-linux.cache/live.raw live-root > erofs-live.log 2>&1
+
+# Run as root inside an unprivileged user namespace instead of using sudo:
+# our uid maps to root there, so mkfs.erofs can read mode-000 files such as
+# /etc/shadow. Setuid bits are kept, and --all-root makes every file
+# root-owned in the image. The output is created as our user, so no chown.
+time unshare --map-root-user mkfs.erofs --all-root -zzstd \
+    -C 65536 --chunksize 65536 \
+    "-T$EPOCH" --ignore-mtime \
+    "$ROOTFS_EROFS" "$OUTPUT" > erofs.log 2>&1
+cp --reflink=auto "$ROOTFS_EROFS" kde-linux.cache/root.raw
+
+# Now assemble the image using systemd-repart and the definitions in mkosi.repart into $ISO.
+# The resulting file is both a valid GPT disk image and a bootable El Torito ISO.
+touch "$ISO"
+systemd-repart \
+    --no-pager \
+    --empty=allow \
+    --size=auto \
+    --dry-run=no \
+    --root=kde-linux.cache \
+    --definitions=mkosi.repart \
+    --el-torito=true \
+    --el-torito-volume="AURORA $VERSION" \
+    --el-torito-publisher="Aurora" \
+    "$ISO"
+
+# Pad to whole 2048-byte sectors, VirtualBox rejects the ISO otherwise.
+# sfdisk moves the backup GPT back to the end of the image.
+iso_size=$(stat --format=%s "$ISO")
+if [ $((iso_size % 2048)) -ne 0 ]; then
+    truncate --size=$(( (iso_size + 2047) / 2048 * 2048 )) "$ISO"
+    sfdisk --relocate gpt-bak-std "$ISO"
+fi
+
+# In case the owner is root
+chown -R $UID:$UID mkosi.output
+
+# Create a torrent for the image
+[ "${AURORA_TORRENT:-0}" = 1 ] && ./torrent-create.py "$VERSION" "$OUTPUT" "$ISO"
+
+desync make --print-stats --chunk-size 1024:2048:4096 "$ROOTFS_CAIBX" "$ROOTFS_EROFS"
+# Be very careful with this file. It is here for backwards compat. It must not appear in SHA256SUMS.
+# https://github.com/systemd/systemd/issues/38605
+cp "$ROOTFS_CAIBX" "$ROOTFS_EROFS.caibx"
+
+# Fake artifacts to keep older systems happy to upgrade to newer versions.
+# Can be removed once we have started having revisions in our update trees.
+tar -cf "${OUTPUT}"_root-x86-64.tar -T /dev/null
+zstd --threads=0 --rm "${OUTPUT}"_root-x86-64.tar
+
+# efi images and torrents are 700, make them readable so the server can serve them
+chmod go+r "$OUTPUT".* ./mkosi.output/*.efi
+ls -lah mkosi.output
