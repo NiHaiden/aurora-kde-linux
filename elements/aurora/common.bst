@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: BSD-2-Clause
+
+# Aurora's shared system files (ujust, motd, setup services, Plasma look-and-feel and defaults,
+# logos, presets) from the kde-linux branch of NiHaiden/common, installed by its kde-linux/install.sh.
+# The base image only; install.sh --dx adds the developer edition files.
+kind: manual
+
+build-depends:
+- kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
+- kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:components/python3.bst
+- kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:components/librsvg.bst
+- kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk.bst:components/gzip.bst
+
+# Tools the installed scripts call that KDE Linux does not ship.
+depends:
+- kde-linux.bst:kde-linux-packages.bst:kde-buildstream.bst:freedesktop-sdk-extra.bst:components/just.bst
+- aurora/gum.bst
+- aurora/glow.bst
+- aurora/nerd-fonts-symbols.bst
+
+config:
+  install-commands:
+  # install.sh only warns without rsvg-convert; the logo PNGs (system-logo.png, plymouth watermark) are required.
+  - command -v rsvg-convert
+  - bash kde-linux/install.sh '%{install-root}'
+
+sources:
+- kind: git_repo
+  url: github:NiHaiden/common.git
+  track: kde-linux
+  ref: v2026.11-43-g30505c390e484abe19a35242d188068ac6c3788a
+- kind: git_repo
+  # The branding submodule; git_repo does not check out submodules.
+  # Keep ref at the commit common's kde-linux branch pins (git -C common ls-tree HEAD branding).
+  url: github:get-aurora-dev/branding.git
+  directory: branding
+  ref: 0063d5ca18e2b7dfddd8af05af86e63604dbb737
