@@ -23,6 +23,18 @@ config:
   # install.sh only warns without rsvg-convert; the logo PNGs (system-logo.png, plymouth watermark) are required.
   - command -v rsvg-convert
   - bash kde-linux/install.sh '%{install-root}'
+  # KDE Linux seeds /var/lib/flatpak from /usr/share/factory/var/lib/flatpak (tmpfiles C), and
+  # mkosi.finalize.d/99-var.sh.chroot fills that from /var/lib/flatpak. Aurora's tmpfiles L lines link
+  # /var/lib/flatpak/overrides/* to the factory copies, so that copy fails ("are the same file").
+  # Ship the overrides as real files in /var/lib/flatpak instead.
+  - |
+    mkdir -p '%{install-root}/var/lib/flatpak'
+    mv '%{install-root}/usr/share/factory/var/lib/flatpak/overrides' '%{install-root}/var/lib/flatpak/overrides'
+    rmdir -p --ignore-fail-on-non-empty '%{install-root}/usr/share/factory/var/lib/flatpak'
+    for app in steam krita firefox bazaar; do
+      rm '%{install-root}/usr/lib/tmpfiles.d/'"$app"'-flatpak.conf'
+    done
+    ! grep -rs '/var/lib/flatpak/overrides' '%{install-root}/usr/lib/tmpfiles.d'
 
 sources:
 - kind: git_repo
