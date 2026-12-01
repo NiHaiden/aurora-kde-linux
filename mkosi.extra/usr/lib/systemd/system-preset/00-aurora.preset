@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+
+# Sorts before 00-kde-linux.preset, so these lines win (first match wins).
+# Units added by the Aurora layer need an "enable" line here: 99-kde-linux-disable.preset disables everything else.
+
+# kde-linux-sysupdated redirects the erofs transfer to https://kde-linux-images.s3.kde.org/ (hard-coded),
+# which must never serve an Aurora install. Plain systemd-sysupdate uses our transfers directly.
+disable kde-linux-sysupdated.socket
+disable kde-linux-sysupdated.service
