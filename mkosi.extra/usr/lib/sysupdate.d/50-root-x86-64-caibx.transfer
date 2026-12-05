@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+# SPDX-FileCopyrightText: 2025 Harald Sitter <sitter@kde.org>
+
+# Aurora override of kde-linux/mkosi.extra/usr/lib/sysupdate.d/50-root-x86-64-caibx.transfer: same transfer,
+# Aurora update server, no KDE AppStream metadata.
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+# Substituted by build.sh from AURORA_UPDATE_URL; %W (VARIANT_ID) is "aurora".
+Path=@AURORA_UPDATE_URL@
+MatchPattern=kde-linux_@v_root-x86-64.caibx
+
+[Target]
+Type=regular-file
+Path=/system
+# Intentionally different suffix. We use .caibx instead of .erofs.caibx to work around an upstream bug.
+# Change back to .erofs.caibx in the target location.
+# https://github.com/systemd/systemd/issues/38605
+MatchPattern=kde-linux_@v.erofs.caibx
+ReadOnly=yes
+InstancesMax=4
